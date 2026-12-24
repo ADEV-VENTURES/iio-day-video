@@ -60,7 +60,7 @@ let hasZ = null;
 const vf = it => { // 1080 on the short side; phone HDR is mapped down so colours do not look washed out
   hasZ ??= /zscale/.test(run(['-filters']).stdout);
   const size = "scale=w='if(gt(iw,ih),-2,1080)':h='if(gt(iw,ih),1080,-2)':flags=bicubic";
-  return it.hdr && hasZ ? size + ',zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p' : size;
+  return it.hdr && hasZ ? size + ',zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:param=0.3:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p' : size;
 };
 const toCanvas = (rgba, w, h) => { const c = mk(w, h); c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, w * h * 4), w, h), 0, 0); return c; };
 async function openItem(file) {
