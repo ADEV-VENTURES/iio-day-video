@@ -1,6 +1,6 @@
 # Builds a real video on the same kind of machine Claude uses (Ubuntu, 4 CPUs, 16 GB). Free, because this repo is public.
 name: check
-on: { push: { branches: [main] }, workflow_dispatch: {} }
+on: { push: { branches: [main, looks] }, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   video:
@@ -17,9 +17,14 @@ jobs:
           FF=$(node -p "require('@ffmpeg-installer/ffmpeg').path"); mkdir up
           $FF -v error -f lavfi -i testsrc2=s=1920x1080:r=30:d=6 -pix_fmt yuv420p up/a.mp4
           $FF -v error -f lavfi -i testsrc2=s=1080x1920:r=60:d=4 -pix_fmt yuv420p10le -c:v libx265 -color_trc arib-std-b67 -color_primaries bt2020 -colorspace bt2020nc up/hdr.mov
+          $FF -v error -f lavfi -i testsrc2=s=1920x1080:r=240:d=5 -pix_fmt yuv420p10le -c:v libx265 -preset ultrafast -x265-params "colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc" up/slowmo.mov
+          curl -sf --retry 4 -o "up/IMG 7 大.heic" https://raw.githubusercontent.com/strukturag/libheif/master/examples/example.heic
           for i in 1 2 3; do $FF -v error -ss $i -i up/a.mp4 -frames:v 1 up/p$i.jpg; done; mv up/p3.jpg up/noext; head -c 9000 /dev/urandom > up/broken.mp4
           echo '{"title":"BIG DAY","words":["REAL TALK","大胆去做","BOLD MOVES","NEXT UP"],"caption":"Test 🚀"}' > words.json
-      - run: time node make.mjs look up
+      - run: |
+          time node make.mjs look up 2>&1 | tee look.txt
+          grep -q 'IMG 7 大.heic' look.txt && grep -q 'photo.*IMG 7' look.txt && ! grep 'skipped' look.txt | grep -v broken
+          $(node -p "require('@ffmpeg-installer/ffmpeg').path") -v error -i up/slowmo.mov 2>&1 | head -2 || true
       - run: time node make.mjs video up 2>&1 | tee log.txt
       - run: |
           FF=$(node -p "require('@ffmpeg-installer/ffmpeg').path"); $FF -i out/video.mp4 -af volumedetect -vn -f null - 2>&1 | tee sound.txt; grep -q "max_volume: -[0-9]\." sound.txt

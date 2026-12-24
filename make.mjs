@@ -70,14 +70,15 @@ async function openItem(file) {
     const it = { kind, file, first: 0, len: d ? Math.max(.1, d[1] * 3600 + d[2] * 60 + +d[3]) : .1, hdr: /arib-std-b67|smpte2084/.test(info), close() {} };
     const grab = at => run(['-ss', String(at), '-i', file, '-frames:v', '1', '-vf', vf(it), '-f', 'image2pipe', '-c:v', 'png', '-']).stdout;
     let png = grab(it.len * .3); if (!png?.length) png = grab(0);
+    if (!png?.length && it.hdr) { it.hdr = false; png = grab(0); } // odd colour tags: slightly pale beats missing
     if (!png?.length) throw new Error('no readable picture inside');
     const im = await loadImage(png); it.w = im.width; it.h = im.height; it.wide = it.w > it.h;
     it.still = mk(it.w, it.h); it.still.getContext('2d').drawImage(im, 0, 0);
     return it;
   }
-  let data = readFileSync(file);
-  if (/^ftyp(heic|heix|hevc|mif1|msf1)/.test(data.toString('latin1', 4, 12))) data = Buffer.from(await (await import('heic-convert')).default({ buffer: data, format: 'JPEG', quality: .95 }));
-  const { data: px, info } = await sharp(data, { failOn: 'error' }).autoOrient().resize(1900, 1900, { fit: 'inside', withoutEnlargement: true }).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let data = readFileSync(file), raw = {};
+  if (/^ftyp(heic|heix|hevc|mif1|msf1)/.test(data.toString('latin1', 4, 12))) { const p = await (await import('heic-decode')).default({ buffer: data }); data = Buffer.from(p.data.buffer, p.data.byteOffset, p.data.byteLength); raw = { raw: { width: p.width, height: p.height, channels: 4 } }; }
+  const { data: px, info } = await sharp(data, { failOn: 'error', ...raw }).autoOrient().resize(1900, 1900, { fit: 'inside', withoutEnlargement: true }).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const c = toCanvas(px, info.width, info.height);
   return { kind: 'photo', file, wide: c.width > c.height * 1.1, photo: c, still: c };
 }
@@ -87,7 +88,7 @@ function sniff(file) { // attachments can arrive with no extension
   return (b.slice(4, 8) === 'ftyp' && !/heic|heix|hevc|mif1|msf1|avif/.test(b.slice(8))) || b.startsWith('\x1aE\xdf\xa3') ? 'video' : 'photo';
 }
 function clipFrames(it, from, n) { // frames of one shot, read one at a time
-  const size = it.w * it.h * 4, p = spawn(FF, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(Math.max(0, from)), '-i', it.file, '-an', '-vf', vf(it) + ',fps=' + FPS, '-frames:v', String(n), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const size = it.w * it.h * 4, p = spawn(FF, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(Math.max(0, from)), '-i', it.file, '-an', '-vf', 'fps=' + FPS + ',' + vf(it), '-frames:v', String(n), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
   p.on('error', () => {}); const frames = (async function* () { let got = [], have = 0; for await (const chunk of p.stdout) { got.push(chunk); have += chunk.length; while (have >= size) { const all = Buffer.concat(got); yield toCanvas(all.subarray(0, size), it.w, it.h); const rest = all.subarray(size); got = rest.length ? [rest] : []; have = rest.length; } } })();
   return { next: async () => (await frames.next()).value, stop: () => { p.stdout.destroy(); p.kill('SIGKILL'); } };
 }
@@ -225,7 +226,7 @@ function words(g, st, text, t, dur) {
   g.restore();
 }
 function lum(h) { const n = parseInt(h.slice(1), 16); return (.299 * (n >> 16) + .587 * (n >> 8 & 255) + .114 * (n & 255)) / 255; }
-const contrast = h => lum(h) > .52 ? '#130F3A' : '#FFFFFF';
+const contrast = h => lum(h) > .45 ? '#130F3A' : '#FFFFFF';
 const lightOn = (st, a) => Math.abs(lum(a) - lum(st.theme[0])) > .25 ? a : st.theme[3];
 function shade(g, bg, from) { const q = g.createLinearGradient(0, from, 0, H); q.addColorStop(0, bg + '00'); q.addColorStop(.55, bg + 'd9'); q.addColorStop(1, bg); g.save(); g.fillStyle = q; g.fillRect(0, from, W, H - from); g.restore(); }
 function slashes(g, st, e, x, y, k) { [st.theme[2], st.theme[3], st.theme[4]].forEach((c, i) => { const q = out(e * 1.6 - i * .22); g.save(); g.fillStyle = c; g.transform(1, 0, -.45, 1, x + i * 150 * k, y); g.fillRect(0, 0, 92 * k, -620 * k * q); g.restore(); }); }
@@ -330,7 +331,7 @@ async function makeVideo() {
       if (t < tl.end || st.over !== 'scan') texture(g, st, f);
     if (process.env.STILLS) { if (f % 5 === 0) { const c = mk(120, 213); c.getContext('2d').drawImage(cv, 0, 0, 120, 213); stills.push(c); } continue; }
     const frame = Buffer.from(cv.data()); if (!enc.stdin.write(frame)) await Promise.race([new Promise(r => enc.stdin.once('drain', r)), ended]);
-    if (f % 150 === 0) console.log(`building ${Math.round(100 * f / total)}%`);
+    if (f % 150 === 0 && f) console.log(`building ${Math.round(100 * f / total)}%`);
   }
   feed?.stop(); enc.stdin.end();
   if (process.env.STILLS) { const n = 20, c = mk(n * 120, Math.ceil(stills.length / n) * 213), q = c.getContext('2d'); stills.forEach((s, i) => q.drawImage(s, i % n * 120, Math.floor(i / n) * 213)); writeFileSync(join(OUT, `stills-${st.look}.jpg`), await c.encode('jpeg', 70)); return; } // for checking a look: every 5th frame in one picture
