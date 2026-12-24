@@ -48,9 +48,9 @@ p{margin:0 0 16px}
 </div>
 <main>
   <p id="hint" style="text-align:center">Tap the speaker on the video to hear the music.</p>
-  <button id="save">Save or share video</button>
+  <button id="save">Save video</button>
   <h2>Post it</h2>
-  <p>Save the video first. Each button copies your caption, so just add the video and paste.</p>
+  <p id="how">Tap an app: your video saves to your phone and your caption is copied. Tap it again to open the app, then add the video and paste.</p>
   <ul class="apps" id="apps"></ul>
   <div id="cap">{{CAPTION}}</div>
   <button id="copy">Copy caption and hashtags</button>
@@ -70,24 +70,37 @@ let downloads = null, settled = !window.claude?.use;
 const ready = window.claude?.use ? claude.use('downloads').then(d => { downloads = d; }, () => {}).finally(() => { settled = true; }) : Promise.resolve();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-$('save').onclick = async () => {
-  const copied = copy(), name = 'my-video.mp4'; $('save').disabled = true;
+// Only two things hand the real video to other apps: the phone's own share menu, and Claude's save, which opens that menu in the iPhone app.
+const name = 'my-video.mp4', iosApp = /iPhone|iPad|iPod/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent);
+let clip = null, menu = iosApp, saved = false;
+const label = () => { if (menu) { $('save').textContent = 'Share video'; $('how').textContent = 'Tap an app, then pick it in the share menu. Your video goes with it. Your caption is copied, so just paste it.'; } };
+const canShare = () => { try { return !!clip && !!navigator.canShare?.({ files: [clip] }); } catch { return false; } };
+label(); file.then(b => { clip = new File([b], name, { type: 'video/mp4' }); if (canShare()) { menu = true; label(); } }, () => {});
+async function send(app) {
+  const copied = copy(), to = app ? 'Pick ' + app + ' in the menu' : 'Pick an app in the menu'; $('save').disabled = true;
   try {
+    if (canShare()) try { await navigator.share({ files: [clip], text: caption }); return; } catch (e) { if (e.name === 'AbortError') return; }
     let data; try { data = await file; } catch { file = load(); data = await file; }
     if (!settled) await Promise.race([ready, wait(4000)]);
-    if (downloads) { await downloads.save({ filename: name, data }); say(await copied ? 'Video ready to share. Your caption is copied too.' : 'Video ready to share.'); }
-    else if (!window.claude?.use) { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-    else say(settled ? 'Only the owner can save here. Open this page signed in to your own Claude account.' : 'Still connecting to Claude. Tap Save again in a moment.');
+    const paste = async () => await copied ? ' Caption copied, just paste it.' : '';
+    if (downloads) { if (iosApp) paste().then(t => say(to + '.' + t)); await downloads.save({ filename: name, data }); saved = true; if (!iosApp) say((app ? 'Video saved. Tap ' + app + ' again to open it, then add the video.' : 'Video saved to your phone.') + await paste()); }
+    else if (!window.claude?.use) { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); saved = true; }
+    else say(settled ? 'Only the owner can save here. Open this page signed in to your own Claude account.' : 'Still connecting to Claude. Tap again in a moment.');
   } catch (e) {
     say({ declined: 'Not saved. Tap again when you are ready.', rate_limited: 'Please wait a moment, then tap again.', host_unavailable: 'This app cannot save files. Open this page in Chrome, signed in to Claude, and tap Save there.', too_large: 'Too big for this app. Open this page in Chrome, signed in to Claude, and tap Save there.' }[e?.code] || 'Could not save. Check your connection and tap again.');
   } finally { $('save').disabled = false; }
-};
+}
+$('save').onclick = () => send();
 $('copy').onclick = async () => say(await copy() ? 'Caption copied.' : 'Press and hold the caption to copy it.');
 $('apps').innerHTML = [
   ['WhatsApp', 'whatsapp', 'https://wa.me/?text=' + text], ['Instagram', 'instagram', 'https://www.instagram.com/'], ['Facebook', 'facebook', 'https://www.facebook.com/'], ['TikTok', 'tiktok', 'https://www.tiktok.com/upload'],
   ['小红书', '', 'https://www.xiaohongshu.com/'], ['LinkedIn', 'linkedin', 'https://www.linkedin.com/feed/?shareActive=true&text=' + text], ['Telegram', 'telegram', 'https://t.me/share/url?url=' + enc('https://iioday.vimigo.io/') + '&text=' + text], ['X', 'x-twitter', 'https://x.com/intent/post?text=' + text],
 ].map(([n, i, u]) => `<li><a href="${u}" target="_blank" rel="noopener">${i ? `<i class="fa-brands fa-${i}" aria-hidden="true"></i>` : '<i aria-hidden="true">红</i>'}${n}</a></li>`).join('');
-$('apps').onclick = e => { if (e.target.closest('a')) copy().then(ok => ok && say('Caption copied. Add your saved video, then paste.')); };
+$('apps').onclick = e => {
+  const a = e.target.closest('a'); if (!a) return;
+  if (menu || !saved) { e.preventDefault(); if (!$('save').disabled) send(a.textContent.replace(/^红/, '')); return; }
+  copy().then(ok => ok && say('Caption copied. Add your saved video, then paste.'));
+};
 }
 </script>
 </body>

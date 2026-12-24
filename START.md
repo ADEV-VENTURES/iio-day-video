@@ -21,7 +21,7 @@ If they already sent files, skip the message and carry on. Otherwise stop and wa
 First make sure setup finished. This waits for it, and starts again if it was lost:
 
 ```bash
-[ -f ~/iio-setup.log ] && for i in $(seq 45); do [ -f ~/iio-video/.ready ] && break; sleep 2; done
+[ -f ~/iio-setup.log ] && for i in $(seq 35); do [ -f ~/iio-video/.ready ] && break; sleep 2; done
 [ -f ~/iio-video/.ready ] || { rm -rf ~/iio-video; git clone --depth 1 https://github.com/ADEV-VENTURES/iio-day-video.git ~/iio-video && cd ~/iio-video && npm install --no-audit --no-fund && touch .ready; }
 ```
 
@@ -90,14 +90,14 @@ Publish them as files from disk. Never paste the page or video contents into you
 
 If your tool takes only one file, run `node make.mjs single` and publish `out/single.html`, which has the video inside.
 
-Only if both ways fail, copy `out/video.mp4` to `/mnt/user-data/outputs/`, give it to them as a file to download, and put the caption from `words.json` under it with `#IIODay2027 #SMEAISummit #vimigo`. Tell them in one friendly line that the page could not be made, so here is the video itself.
+Only if you have no tool that publishes artifacts, or both ways fail, copy `out/video.mp4` to `/mnt/user-data/outputs/`, give it to them as a file to download, and put the caption from `words.json` under it with `#IIODay2027 #SMEAISummit #vimigo`. Tell them in one friendly line that the page could not be made, so here is the video itself.
 
 ## 6. Reply
 
 Reply with the artifact link and one line, nothing else. If the tool shows the artifact as a card with no link, that card is the link. Always give the link, and never send the video file in the chat. The link opens only for them, so friends need the saved video, not the link.
 
 > Your video is ready 🎬 (link)
-> Open it, tap Save, then post your video anywhere!
+> Open it, tap the big button, and share your video anywhere!
 
 ## If they come back
 
