@@ -16,7 +16,11 @@ If they already sent files, skip the message and carry on. Otherwise stop and wa
 
 ## 2. Find the files and look at them once
 
-First make sure setup finished. If `~/iio-video/node_modules/sharp` is missing once the background command has ended, delete `~/iio-video` and run the setup command again in the foreground.
+First make sure setup finished. If `~/iio-video/node_modules/sharp` is missing once the background command has ended, delete `~/iio-video` and run the setup command again in the foreground. If the clone itself fails, get the same files this way:
+
+```bash
+mkdir -p ~/iio-video && curl -fsSL --retry 5 https://codeload.github.com/ADEV-VENTURES/iio-day-video/tar.gz/refs/heads/main | tar xz --strip-components=1 -C ~/iio-video && cd ~/iio-video && npm install --no-audit --no-fund
+```
 
 Use the file paths given with their message. If there are none, look for new files in `~/.claude/uploads` and the upload folders. Files may have no extension, which is fine. If a name contains `$`, a backtick or a quote mark, copy that file to a simple name first.
 
@@ -72,10 +76,10 @@ Title: the title from `words.json`. Declare the capability `{"downloads": true}`
 
 ## 6. Reply
 
-Reply with the artifact link and one line, nothing else. Always give the link, and never send the video file in the chat.
+Reply with the artifact link and one line, nothing else. Always give the link, and never send the video file in the chat. The link opens only for them, so friends need the saved video, not the link.
 
 > Your video is ready 🎬 (link)
-> Open it to watch, save and share!
+> Open it, tap Save, then post your video anywhere!
 
 ## If they come back
 
