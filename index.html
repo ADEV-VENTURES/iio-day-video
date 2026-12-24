@@ -71,12 +71,13 @@ input[type=text]{display:block;width:100%;margin-top:6px;padding:14px 16px;font:
 
   <section id="making" hidden>
     <div class="stage"><canvas id="cv" width="1080" height="1920"></canvas></div>
-    <h2 id="mk">Reading your clips</h2>
-    <div class="bar"><i id="pb"></i></div>
+    <h2 id="mk" tabindex="-1" style="outline:0">Reading your clips</h2>
+    <div class="bar" id="bar" role="progressbar" aria-label="Video progress" aria-valuemin="0" aria-valuemax="100"><i id="pb"></i></div>
     <p>Keep this page open until it finishes.</p>
   </section>
 
   <section id="done" hidden>
+    <h2 id="dh" tabindex="-1" style="text-align:center;margin-bottom:16px;outline:0">Your video is ready</h2>
     <div class="stage"><video id="vid" controls playsinline loop></video></div>
     <p class="hint" style="margin:0 0 18px;text-align:center">Tap the speaker on the video to hear your music.</p>
     <p class="hint" id="note" style="margin:0 0 18px" hidden></p>
@@ -103,7 +104,7 @@ const TAGS = '#IIODay2027 #SMEAISummit #vimigo';
 const $ = id => document.getElementById(id);
 let cfg = {};
 try { cfg = JSON.parse($('config').textContent); } catch { /* defaults below */ }
-const str = (v, d, n) => (typeof v === 'string' && v.trim() ? v.trim() : d).slice(0, n);
+const str = (v, d, n) => [...(typeof v === 'string' && v.trim() ? v.trim() : d)].slice(0, n).join('').replace(/\p{Cs}/gu, '');
 const TITLE = str(cfg.title, 'WE WERE THERE', 40);
 const WORDS = (Array.isArray(cfg.words) ? cfg.words : []).map(w => str(w, '', 24)).filter(Boolean).slice(0, 6);
 if (!WORDS.length) WORDS.push('REAL AI', 'BIG IDEAS');
@@ -170,17 +171,17 @@ async function openItem(M, file) {
       if (!track || !(await track.canDecode())) throw new Error('cannot decode');
       const w = await track.getDisplayWidth(), h = await track.getDisplayHeight();
       const first = await track.getFirstTimestamp(), end = (await track.getDurationFromMetadata()) ?? (await track.computeDuration());
-      const sink = new M.CanvasSink(track, { ...(w > h ? { height: Math.min(1080, h) } : { width: Math.min(1080, w) }), poolSize: 3 });
-      if (!(await sink.getCanvas(first))) throw new Error('empty');
-      return { kind: 'video', wide: w > h, len: Math.max(.1, end - first), first, sink, close: () => input.dispose() };
+      const sink = new M.CanvasSink(track, { ...(w > h ? { height: Math.min(1080, h) } : { width: Math.min(1080, w) }), poolSize: 1 }); // one canvas per clip: each frame is drawn before the next is read
+      const probe = await sink.getCanvas(first); if (!probe) throw new Error('empty');
+      return { kind: 'video', wide: w > h, len: Math.max(.1, end - first), first, sink, close() { input.dispose(); probe.canvas.width = probe.canvas.height = 1; } };
     } catch (e) { input.dispose(); throw e; }
   }
   const c = await loadPhoto(file);
-  return { kind: 'photo', wide: c.width > c.height * 1.1, photo: c, close() { c.width = c.height = 0; } };
+  return { kind: 'photo', wide: c.width > c.height * 1.1, photo: c, close() { c.width = c.height = 1; } };
 }
 async function loadPhoto(file) {
   let b;
-  try { b = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  try { b = await createImageBitmap(file, { imageOrientation: 'from-image', ...(file.size > 6e6 && { resizeWidth: 1900, resizeQuality: 'high' }) }); }
   catch { // some phones only decode HEIC through <img>
     const u = URL.createObjectURL(file); b = new Image(); b.src = u;
     try { await b.decode(); } finally { URL.revokeObjectURL(u); }
@@ -374,20 +375,29 @@ async function music(st, tl) {
 
 /* ---------- render ---------- */
 let files = [], blob = null, busy = false;
-async function pickAudio(M) {
-  const q = { numberOfChannels: 2, sampleRate: 48000, quality: new M.Quality({ bitrate: 192000 }) };
-  if (await M.canEncodeAudio('aac', q)) return { codec: 'aac', quality: q.quality };
-  try { (await import('aac')).registerAacEncoder(); if (await M.canEncodeAudio('aac', q)) return { codec: 'aac', quality: q.quality }; } catch (e) { console.warn('aac fallback', e); }
+async function pickAudio(M) { // a short real encode, because support checks alone can be wrong
+  const quality = new M.Quality({ bitrate: 192000 }), q = { numberOfChannels: 2, sampleRate: 48000, quality };
+  const works = async () => {
+    if (!(await M.canEncodeAudio('aac', q))) return false;
+    const o = new M.Output({ format: new M.Mp4OutputFormat(), target: new M.BufferTarget() }), s = new M.AudioBufferSource({ codec: 'aac', quality }); o.addAudioTrack(s);
+    const run = async () => { await o.start(); await s.add(new AudioBuffer({ numberOfChannels: 2, length: 9600, sampleRate: 48000 })); await o.finalize(); return o.target.buffer.byteLength > 0; };
+    return limit(run(), 15000);
+  };
+  try { if (await works()) return { codec: 'aac', quality }; } catch (e) { console.warn('phone aac', e); }
+  try { (await limit(import('aac'), 20000)).registerAacEncoder(); if (await works()) return { codec: 'aac', quality }; } catch (e) { console.warn('aac fallback', e); }
   return null;
 }
+const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), ms))]);
+const lib = () => import('mediabunny').catch(e => { throw Object.assign(e, { friendly: 'The video tools did not load. Check your connection, then reload this page.' }); });
+lib().catch(() => {}); // start early, while they choose photos
 async function render(seed, who, onProgress) {
-  const M = await import('mediabunny'), st = makeStyle(seed);
-  const items = []; let skipped = 0;
+  const M = await lib(), st = makeStyle(seed);
+  const items = []; let skipped = 0, output = null, feed = null, prev = null, tmp = null;
   const step = files.length > 14 ? files.length / 14 : 1, chosen = Array.from({ length: Math.min(14, files.length) }, (_, i) => files[Math.floor(i * step)]);
   try {
     for (const [i, f] of chosen.entries()) { onProgress('Reading your clips', .1 * i / chosen.length); try { items.push(await openItem(M, f)); } catch (e) { console.warn('skipped', f.type, e); skipped++; } }
     if (!items.length) throw Object.assign(new Error('nothing usable'), { friendly: 'This phone could not read those files. Try different photos or clips.' });
-    await Promise.allSettled([document.fonts.load(fontAt(st.font, 80).split(',')[0], TITLE), document.fonts.load('700 40px Poppins'), document.fonts.load('600 40px Poppins'), document.fonts.load('900 80px "Noto Sans SC"', TITLE + WORDS.join('') + who), $('li').decode(), $('lv').decode()]);
+    await limit(Promise.allSettled([document.fonts.load(fontAt(st.font, 80).split(',')[0], TITLE), document.fonts.load('700 40px Poppins'), document.fonts.load('600 40px Poppins'), document.fonts.load('900 80px "Noto Sans SC"', TITLE + WORDS.join('') + who), $('li').decode(), $('lv').decode()]), 7000).catch(() => {}); // slow wifi: carry on with a system font
     const tl = plan(items, st); st.beat = tl.beat;
     onProgress('Making your music', .11);
     const track = await music(st, tl), aac = await pickAudio(M);
@@ -396,13 +406,13 @@ async function render(seed, who, onProgress) {
     if (!size) throw Object.assign(new Error('no avc'), { friendly: 'This phone is too old to build the video. Please update it, or open this page on a newer phone.' });
     const cv = $('cv'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { alpha: false });
     const small = size[0] === W ? cv : mk(size[0], size[1]), sg = small === cv ? null : small.getContext('2d', { alpha: false });
-    const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+    output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
     const vs = new M.CanvasSource(small, { codec: 'avc', quality: new M.Quality({ bitrate: size[2] }), keyFrameInterval: 2 }); output.addVideoTrack(vs, { frameRate: FPS });
     let as = null; if (aac) { as = new M.AudioBufferSource(aac); output.addAudioTrack(as); }
     await output.start();
     const sound = as ? as.add(track).then(() => as.close()) : null; sound?.catch(() => {});
-    const total = Math.round(tl.total * FPS), prev = mk(W, H), pg = prev.getContext('2d', { alpha: false }), tmp = st.cuts.includes('glitch') ? mk(W, H) : null, pg2 = tmp?.getContext('2d', { alpha: false });
-    let cur = -1, feed = null, src = null, first = null, cutT = .26;
+    const total = Math.round(tl.total * FPS); prev = mk(W, H); const pg = prev.getContext('2d', { alpha: false }); tmp = st.cuts.includes('glitch') ? mk(W, H) : null; const pg2 = tmp?.getContext('2d', { alpha: false });
+    let cur = -1, src = null, first = null, cutT = .26;
     const firstItem = items[0]; first = firstItem.kind === 'photo' ? firstItem.photo : copy((await firstItem.sink.getCanvas(firstItem.first + firstItem.len * .3) || await firstItem.sink.getCanvas(firstItem.first)).canvas);
     for (let f = 0; f < total; f++) {
       const t = f / FPS; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.textAlign = 'left';
@@ -412,11 +422,11 @@ async function render(seed, who, onProgress) {
         let k = Math.max(cur, 0); while (k < tl.shots.length - 1 && t >= tl.shots[k + 1].start - 1e-6) k++;
         const s = tl.shots[k], lt = t - s.start;
         if (k !== cur) {
-          pg.drawImage(cv, 0, 0); await feed?.return?.(); cur = k; src = null; feed = null;
+          pg.drawImage(cv, 0, 0); await feed?.return?.().catch(() => {}); cur = k; src = null; feed = null;
           if (s.item.kind === 'photo') src = s.item.photo;
           else { const n = Math.ceil(s.dur * FPS) + 1, last = s.item.first + s.item.len - .05; feed = s.item.sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.max(s.item.first, Math.min(last, s.from + i / FPS)))); }
         }
-        if (feed) { const nx = await feed.next(); if (nx.value) src = nx.value.canvas; }
+        if (feed) try { const nx = await feed.next(); if (nx.value) src = nx.value.canvas; } catch (e) { console.warn('clip stopped early', e); if (src) src = copy(src); feed = null; }
         const pic = src || first, e = inOut(lt / cutT);
         if (lt < cutT) {
           if (s.cut === 'push') { g.drawImage(prev, -s.dir * W * e, 0); g.save(); g.translate(s.dir * W * (1 - e), 0); g.beginPath(); g.rect(0, 0, W, H); g.clip(); drawShot(g, st, s, pic, lt); g.restore(); }
@@ -433,9 +443,10 @@ async function render(seed, who, onProgress) {
       await vs.add(t, 1 / FPS);
       if (f % 6 === 0) { onProgress('Building your video', .14 + .84 * f / total); await new Promise(r => setTimeout(r)); }
     }
-    await feed?.return?.(); vs.close(); await sound; await output.finalize();
+    await feed?.return?.().catch(() => {}); feed = null; vs.close(); await sound; await output.finalize();
     return { blob: new Blob([output.target.buffer], { type: 'video/mp4' }), skipped, silent: !aac, style: st };
-  } finally { items.forEach(i => { try { i.close(); } catch { /* already closed */ } }); }
+  } catch (e) { feed?.return?.().catch(() => {}); try { await output?.cancel(); } catch { /* not started */ } throw e;
+  } finally { for (const c of [prev, tmp]) if (c) c.width = c.height = 1; items.forEach(i => { try { i.close(); } catch { /* already closed */ } }); }
 }
 function copy(c) { const d = mk(c.width, c.height); d.getContext('2d').drawImage(c, 0, 0); return d; }
 
@@ -445,7 +456,7 @@ const KEY = location.pathname;
 async function store(mode, fn) { try { const d = await db(); return await new Promise((ok, no) => { const q = fn(d.transaction('v', mode).objectStore('v')); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); } catch { return null; } }
 
 /* ---------- page ---------- */
-const show = id => { for (const s of ['start', 'making', 'done']) $(s).hidden = s !== id; scrollTo(0, 0); };
+const show = id => { for (const s of ['start', 'making', 'done']) $(s).hidden = s !== id; scrollTo(0, 0); ({ making: $('mk'), done: $('dh') })[id]?.focus({ preventScroll: true }); };
 let tt; const toast = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 4500); };
 const copyCap = async () => { try { await navigator.clipboard.writeText(CAPTION); return true; } catch { return false; } };
 function finish(b, msg) { blob = b; const v = $('vid'); if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(b); v.muted = true; v.play().catch(() => {}); $('note').hidden = !msg; $('note').textContent = msg || ''; $('again').hidden = !files.length; show('done'); }
@@ -454,7 +465,7 @@ async function go() {
   let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
   const t0 = performance.now();
   try {
-    const res = await render(newSeed(), $('who').value.trim(), (m, p) => { $('mk').textContent = m + ', ' + Math.round(p * 100) + '%'; $('pb').style.width = p * 100 + '%'; });
+    const res = await render(newSeed(), $('who').value.trim(), (m, p) => { $('mk').textContent = m + ', ' + Math.round(p * 100) + '%'; $('pb').style.width = p * 100 + '%'; $('bar').setAttribute('aria-valuenow', Math.round(p * 100)); });
     window.lastRender = { secs: (performance.now() - t0) / 1000, size: res.blob.size, skipped: res.skipped, silent: res.silent, style: res.style };
     const notes = []; if (res.skipped) notes.push(res.skipped > 1 ? res.skipped + ' files could not be read, so I left them out.' : '1 file could not be read, so I left it out.'); if (res.silent) notes.push('This phone could not add music.');
     finish(res.blob, notes.join(' ')); store('readwrite', s => s.put(res.blob, KEY));
@@ -467,15 +478,16 @@ $('fresh').onclick = () => { $('vid').pause(); store('readwrite', s => s.delete(
 $('copy').onclick = async () => toast(await copyCap() ? 'Caption copied.' : 'Press and hold the caption to copy it.');
 $('cap').textContent = CAPTION;
 
-let downloads = null;
-const ready = window.claude?.use ? window.claude.use('downloads').then(d => { downloads = d; }, () => {}) : Promise.resolve();
+let downloads = null, settled = false;
+const ready = window.claude?.use ? window.claude.use('downloads').then(d => { downloads = d; settled = true; }, () => { settled = true; }) : Promise.resolve();
 $('save').onclick = async () => {
-  const data = blob, name = 'IIO-Day-2027.mp4'; copyCap();
+  const data = blob, name = 'IIO-Day-2027.mp4'; const copied = copyCap();
   if (!downloads && window.claude?.use) await Promise.race([ready, new Promise(r => setTimeout(r, 3000))]);
   if (downloads) {
-    try { await downloads.save({ filename: name, data }); toast('Video ready to share. Your caption is copied too.'); }
-    catch (e) { toast({ declined: 'Not saved. Tap again when you are ready.', rate_limited: 'Please wait a moment, then tap again.', host_unavailable: 'This app cannot save files. Open this page in your browser to save the video.', too_large: 'The video is too big for this app. Open this page in your browser.' }[e?.code] || 'Could not save here. Open this page in your browser and try again.'); }
+    try { await downloads.save({ filename: name, data }); toast(await copied ? 'Video ready to share. Your caption is copied too.' : 'Video ready to share.'); }
+    catch (e) { toast({ declined: 'Not saved. Tap again when you are ready.', rate_limited: 'Please wait a moment, then tap again.', host_unavailable: 'This app cannot save files. Open this page in Chrome, signed in to Claude, and pick your photos again.', too_large: 'The video is too big for this app. Open this page in Chrome and pick your photos again.' }[e?.code] || 'Could not save. Tap again, or open this page in your browser and pick your photos again.'); }
   } else if (!window.claude?.use) { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  else if (!settled) toast('Still connecting to Claude. Tap Save again in a moment.');
   else toast('Saving works only for the owner of this page, signed in to Claude.');
 };
 const enc = encodeURIComponent, text = enc(CAPTION), site = enc(SITE);
