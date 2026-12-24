@@ -213,12 +213,13 @@ function words(g, st, text, t, dur) {
     const ws = text.split(/\s+/), z = Math.min(300, ...ws.map(w => fit(g, st.font, w, 940, 300))), top = 1720 - ws.length * z * .92; shade(g, bg, top - 300); g.textAlign = 'center'; g.font = fontAt(st.font, z);
     ws.forEach((w, i) => { const at = .08 + i * .16; if (t < at) return; const e = out((t - at) * 3.2); g.fillStyle = i === ws.length - 1 ? lightOn(st, a) : ink; g.fillText(w, W / 2, top + (i + 1) * z * .92 - (1 - e) * 150); });
   } else if (st.text === 'line') {
-    const ls = lines.join(' ').length > 14 ? lines : [text], sz = Math.min(...ls.map(l => fit(g, st.font, l, 860, 150))); shade(g, bg, 800); g.textAlign = 'center'; g.font = fontAt(st.font, sz);
+    const ls = lines.join(' ').length > 9 ? lines : [text], sz = Math.min(...ls.map(l => fit(g, st.font, l, 860, 150))); shade(g, bg, 800); g.textAlign = 'center'; g.font = fontAt(st.font, sz);
     ls.forEach((l, i) => { const e = out((t - .1 - i * .18) * 1.8); g.globalAlpha = leave * e; g.fillStyle = ink; g.fillText(l, W / 2, 1480 + i * sz * 1.15 + (1 - e) * 40); }); g.globalAlpha = leave; g.fillStyle = a; const q = 260 * out((t - .2) * 2); g.fillRect(W / 2 - q / 2, 1300, q, 8);
   } else if (st.text === 'echo') {
-    const l = text, sz = fit(g, st.font, l, 960, 260), e = out(t * 3); shade(g, bg, 700); g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = ink;
-    for (let i = 3; i > 0; i--) { g.globalAlpha = leave * e * (.75 - i * .17); g.strokeText(l, W / 2, 1420 - i * sz * .82 * e); g.strokeText(l, W / 2, 1420 + i * sz * .82 * e); }
-    g.globalAlpha = leave; g.fillStyle = ink; g.fillText(l, W / 2, 1420);
+    const ls = lines.length > 2 ? [lines[0], lines.slice(1).join(' ')] : lines, sz = Math.min(...ls.map(l => fit(g, st.font, l, 940, 190))), e = out(t * 3), n = ls.length, top = 1400, gap = sz * .98;
+    shade(g, bg, 700); g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = ink; g.font = fontAt(st.font, sz);
+    for (let i = 2; i > 0; i--) { g.globalAlpha = leave * e * (.6 - i * .2); g.strokeText(ls[0], W / 2, top - i * gap * e); g.strokeText(ls[n - 1], W / 2, top + (n - 1 + i * e) * gap); }
+    g.globalAlpha = leave; g.fillStyle = ink; ls.forEach((l, i) => g.fillText(l, W / 2, top + i * gap));
   } else {
     const sz = fit(g, st.font, text, 800, 120), w = g.measureText(text).width + 90, e = out(t * 3.5); g.translate(-(1 - e) * (w + 80), 0);
     g.fillStyle = a; g.beginPath(); g.roundRect(70, 1420, w, sz * 1.5, sz * .75); g.fill(); g.fillStyle = contrast(a); g.fillText(text, 115, 1420 + sz * 1.1);
