@@ -1,0 +1,6 @@
+Make my IIO Day 2027 video page.
+
+Read this guide and follow every step:
+https://raw.githubusercontent.com/ADEV-VENTURES/iio-day-video/main/START.md
+
+Publish the page as my own artifact with downloads turned on. Don't ask me any questions. Reply with only the artifact link, never a video in the chat.
