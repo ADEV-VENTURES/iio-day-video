@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts, ImageData, loadImage } from '@napi-rs/canvas';
 import sharp from 'sharp';
+import { LOOKS, rng, timing, trackOf } from './looks.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), OUT = resolve('out'), W = 1080, H = 1920, FPS = 30;
 const TAGS = '#IIODay2027 #SMEAISummit #vimigo';
@@ -24,35 +25,13 @@ let FF = 'ffmpeg';
 if (spawnSync(FF, ['-version']).status !== 0) try { FF = (await import('@ffmpeg-installer/ffmpeg')).default.path; } catch { die('ffmpeg is missing. Run: apt-get update && apt-get install -y ffmpeg'); }
 const run = a => spawnSync(FF, ['-hide_banner', '-nostdin', ...a], { maxBuffer: 1 << 28 });
 
-/* ---------- style: everything visual comes from one random seed ---------- */
-// Each look is hand-tuned: colours, fonts, layouts, cuts, lettering, texture and tunes that work together.
-// The seed picks a look, then varies it, so two videos rarely match and none falls outside a checked mix.
-// c: [background, ink, accent, second, third]
-const LOOKS = [
-  { name: 'midnight', c: ['#130F3A', '#FFFFFF', '#F26B58', '#A597FF', '#7BE2FF'], f: ['900 #px Poppins', '400 #px "Archivo Black"'], l: ['full', 'strips', 'orb'], x: ['slash', 'orb', 'zoom'], t: ['bars', 'stack'], over: 'grid', grade: 'cool', intro: ['slash', 'window'], tune: [0, 2], bpm: [118, 124] },
-  { name: 'film', c: ['#14110F', '#F4E9D8', '#D9A441', '#A86B45', '#F4E9D8'], f: ['400 #px "DM Serif Display"', '900 #px "Playfair Display"'], l: ['full', 'frame', 'full'], x: ['fade', 'push'], t: ['line'], over: 'film', grade: 'warm', intro: ['window', 'type'], tune: [4], bpm: [88, 96] },
-  { name: 'neon', c: ['#08060F', '#FFFFFF', '#FF2E88', '#00E5FF', '#B6FF3C'], f: ['900 #px Orbitron', '800 #px Syne'], l: ['full', 'orb', 'frame'], x: ['glitch', 'zoom'], t: ['echo', 'label'], over: 'scan', grade: 'pink', intro: ['rows', 'window'], tune: [2, 5], bpm: [108, 122] },
-  { name: 'magazine', c: ['#FFFFFF', '#111111', '#E4002B', '#111111', '#EDEDED'], f: ['400 #px "Abril Fatface"', '900 #px "Playfair Display"'], l: ['frame', 'full', 'card'], x: ['push', 'blinds'], t: ['stack', 'label'], over: null, grade: null, intro: ['type', 'window'], tune: [0, 3], bpm: [116, 122] },
-  { name: 'comic', c: ['#FFE600', '#111111', '#FF3B30', '#1E6BFF', '#FFFFFF'], f: ['400 #px Bangers'], l: ['card', 'strips', 'full'], x: ['slash', 'zoom'], t: ['bars'], over: 'dots', grade: 'vivid', intro: ['rows', 'slash'], tune: [1, 0], bpm: [122, 128] },
-  { name: 'luxe', c: ['#0B0B0C', '#F7F0DF', '#C9A45C', '#8A6B35', '#FFFFFF'], f: ['800 #px Cinzel', '400 #px "DM Serif Display"'], l: ['frame', 'full', 'orb'], x: ['fade', 'orb'], t: ['line', 'label'], over: 'border', grade: 'warm', intro: ['window'], tune: [4, 2], bpm: [92, 104] },
-  { name: 'retro', c: ['#1B1036', '#FFF3DC', '#FF8A00', '#FF3D81', '#25D0C8'], f: ['400 #px Righteous'], l: ['full', 'orb', 'strips'], x: ['blinds', 'orb'], t: ['stack', 'echo'], over: 'scan', grade: 'warm', intro: ['window', 'rows'], tune: [2], bpm: [104, 114] },
-  { name: 'tropical', c: ['#006D5B', '#FFF7E0', '#FF7A59', '#FFC93C', '#7FE0C3'], f: ['400 #px "Lilita One"'], l: ['card', 'full', 'orb'], x: ['orb', 'push'], t: ['bars', 'label'], over: null, grade: 'vivid', intro: ['type', 'window'], tune: [3], bpm: [106, 116] },
-  { name: 'mono', c: ['#F2F2F0', '#0A0A0A', '#0A0A0A', '#8C8C8C', '#FFFFFF'], f: ['900 #px "Inter Tight"', '400 #px Anton'], l: ['full', 'frame', 'strips'], x: ['blinds', 'zoom'], t: ['stack', 'echo'], over: 'film', grade: 'grey', intro: ['rows', 'type'], tune: [5], bpm: [124, 128] },
-  { name: 'candy', c: ['#FFC6DD', '#4A154B', '#FF5CA8', '#8A6BFF', '#FFFFFF'], f: ['700 #px Fredoka'], l: ['card', 'orb', 'full'], x: ['orb', 'push'], t: ['label', 'bars'], over: 'dots', grade: 'pink', intro: ['type', 'window'], tune: [3, 0], bpm: [112, 120] },
-  { name: 'street', c: ['#D8FF3E', '#101010', '#101010', '#FF5A1F', '#FFFFFF'], f: ['400 #px Anton', '400 #px "Archivo Black"'], l: ['strips', 'full', 'frame'], x: ['slash', 'glitch'], t: ['bars', 'stack'], over: 'film', grade: 'vivid', intro: ['rows', 'slash'], tune: [1], bpm: [92, 100] },
-  { name: 'sunset', c: ['#2B0F2E', '#FFE9D6', '#FF6B4A', '#FFB347', '#FF4F87'], f: ['400 #px "Bebas Neue"', '800 #px Syne'], l: ['full', 'full', 'orb'], x: ['fade', 'zoom'], t: ['stack', 'line'], over: null, grade: 'warm', intro: ['window', 'type'], tune: [3, 2], bpm: [100, 112] },
-  { name: 'blueprint', c: ['#0A3CFF', '#FFFFFF', '#FFFFFF', '#9CC0FF', '#FFD400'], f: ['700 #px "Space Grotesk"'], l: ['frame', 'card', 'full'], x: ['push', 'blinds'], t: ['label', 'bars'], over: 'grid', grade: 'cool', intro: ['type', 'rows'], tune: [5, 0], bpm: [118, 126] },
-];
 const GRADES = { warm: ['soft-light', '#ff9a5a', .35], cool: ['soft-light', '#5a8bff', .32], pink: ['soft-light', '#d05cff', .34], vivid: ['saturation', '#ff2a00', .22], grey: ['saturation', '#808080', 1] };
 const RHYTHMS = [[4, 4, 2, 2, 4, 1, 1, 1, 1], [4, 2, 2, 4, 4, 2, 2], [2, 2, 4, 1, 1, 2, 4, 4], [4, 4, 4, 2, 1, 1, 2]];
 
-function rng(a) { // mulberry32
-  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-}
 function makeStyle(seed) {
   const r = rng(seed), pick = a => a[Math.floor(r() * a.length)], mix = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
   const k = pick(LOOKS);
-  return { seed, r, look: k.name, theme: k.c, font: pick(k.f), layouts: mix(k.l), wides: mix(['wide', 'poster', 'duo', 'full']).slice(0, 3), cuts: mix(k.x).slice(0, 2), text: pick(k.t), over: k.over, grade: GRADES[k.grade] || null, intro: pick(k.intro), rhythm: pick(RHYTHMS), tune: pick(k.tune), bpm: Math.round(k.bpm[0] + r() * (k.bpm[1] - k.bpm[0])), tilt: pick([-1, 1]) };
+  return { seed, r, look: k.name, theme: k.c, font: pick(k.f), layouts: mix(k.l), wides: mix(['wide', 'poster', 'duo', 'full']).slice(0, 3), cuts: mix(k.x).slice(0, 3), fx: k.fx, text: pick(k.t), over: k.over, grade: GRADES[k.grade] || null, intro: pick(k.intro), rhythm: pick(RHYTHMS), ...trackOf(k, Math.floor(r() * 3)), tilt: pick([-1, 1]) };
 }
 
 /* ---------- small drawing helpers ---------- */
@@ -125,7 +104,7 @@ let TITLE, WORDS, LOGO;
 /* ---------- edit plan: shots on the beat ---------- */
 function plan(items, st) {
   const beat = 60 / st.bpm, shots = [], uses = new Map();
-  let pos = 4, k = 0; const end = Math.round(27 / beat / 4) * 4; // about 27 s, then the end card
+  let pos = 4, k = 0; const { end, ...times } = timing(st.bpm);
   const order = items.map((_, i) => i);
   while (pos < end) {
     const item = items[order[k % order.length]];
@@ -144,14 +123,15 @@ function plan(items, st) {
     const room = Math.max(0, s.item.len - s.dur), total = uses.get(s.item);
     s.from = s.item.first + room * (total > 1 ? s.n / (total - 1) : .35);
   }
-  return { beat, shots, intro: 4 * beat, end: end * beat, total: end * beat + 6 * beat };
+  return { shots, ...times, end: times.endAt };
 }
 
 /* ---------- scene drawing ---------- */
+const ramp = p => p + .5 * Math.sin(2 * Math.PI * p) / (2 * Math.PI); // speed ramp: fast, slow, fast, same average
 function drawShot(g, st, s, src, t) {
   const [bg, , a, b] = st.theme, p = clamp(t / s.dur);
   const beatT = (t / st.beat) % 1, punch = 1 + .035 * Math.pow(1 - beatT, 3);
-  const zoom = (s.zoomIn ? 1 + .13 * p : 1.13 - .13 * p) * punch, px = s.px + s.dir * .12 * p;
+  const q = ramp(p), zoom = (s.zoomIn ? 1 + .16 * q : 1.16 - .16 * q) * punch, px = s.px + s.dir * .14 * q;
   g.save();
   if (s.layout === 'full') cover(g, src, 0, 0, W, H, zoom, px);
   else if (s.layout === 'wide') {
@@ -192,6 +172,30 @@ function clipCut(g, kind, e, dir) { // region where the new shot shows
   else g.rect(0, 0, W, H);
   g.clip();
 }
+/* Moves inspired by gl-transitions (MIT: WhipPan and Snapshot by gre, CrossZoom by rectalogic, Overexposure by Ben Zhang, FilmBurn by Anastasia Dunbar) and HyperFrames (Apache-2.0), written fresh for canvas. */
+const LONG = { whip: .32, blur: .36, snap: .6, rush: .25 };
+const sm = mk(360, 640), sq = sm.getContext('2d');
+function whip(g, from, to, p, dir) { // fast camera swing with motion blur
+  const h = 1 - Math.abs(2 * p - 1), e = .5 * h * (.1 + .9 * h * h), pos = p < .5 ? e : 1 - e, len = .4 * h * (.1 + 2.7 * h * h) / 2.8, w = sm.width;
+  sq.globalAlpha = 1; for (let i = 0; i < 12; i++) { const x = -dir * (pos + len * (i / 11 - .5)) * w; sq.globalAlpha = 1 / (i + 1); sq.drawImage(from, x, 0, w, sm.height); sq.drawImage(to, x + dir * w, 0, w, sm.height); sq.drawImage(from, x - dir * w, 0, w, sm.height); }
+  sq.globalAlpha = 1; g.imageSmoothingQuality = 'high'; g.drawImage(sm, 0, 0, W, H);
+}
+function zoomBlur(g, from, to, p) { // punch through the middle
+  const pic = p < .5 ? from : to, k = .2 * (1 - Math.cos(2 * Math.PI * p)), w = sm.width, h = sm.height;
+  for (let i = 0; i < 10; i++) { const z = 1 / (1 - k * i / 10); sq.globalAlpha = 1 / (i + 1); sq.drawImage(pic, w / 2 - w * z / 2, h / 2 - h * z / 2, w * z, h * z); }
+  sq.globalAlpha = 1; g.imageSmoothingQuality = 'high'; g.drawImage(sm, 0, 0, W, H);
+}
+function snapshot(g, from, p, dir) { // the last picture becomes a print and falls away
+  const s = 1 - .24 * out(p * 3), fall = Math.pow(clamp((p - .25) / .75), 2); g.save(); g.translate(W / 2 + dir * 160 * fall, H / 2 + (H * 1.15) * fall); g.rotate(dir * .3 * inOut(p)); g.scale(s, s);
+  g.shadowColor = '#0008'; g.shadowBlur = 50; g.fillStyle = '#fff'; g.fillRect(-W / 2 - 40, -H / 2 - 40, W + 80, H + 80); g.shadowColor = 'transparent'; g.drawImage(from, -W / 2, -H / 2); g.restore();
+  flash(g, .75 * (1 - p / .2));
+}
+function flash(g, v) { if (v <= 0) return; g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, v); g.drawImage(g.canvas, 0, 0); g.restore(); }
+function leak(g, st, p, dir) { // warm light sweeping over a cut
+  g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = .75 * Math.sin(Math.PI * p);
+  [['#ff7a1e', .25, 900], ['#ff3d7f', .7, 700]].forEach(([c, y, r], i) => { const x = W / 2 + dir * (p * 1.6 - .8 - i * .25) * W, q = g.createRadialGradient(x, y * H, 0, x, y * H, r); q.addColorStop(0, c); q.addColorStop(1, '#00000000'); g.fillStyle = q; g.fillRect(0, 0, W, H); }); g.restore();
+}
+function rush(g, x, draw) { g.save(); const z = 1 + 2 * Math.abs(x) / W; g.translate(W / 2 + x, H / 2); g.scale(z, z); g.translate(-W / 2, -H / 2); draw(); g.restore(); }
 function words(g, st, text, t, dur) {
   const [bg, ink, a, b, c] = st.theme, lines = split(text), leave = clamp((dur - t) / .18);
   g.save(); g.textBaseline = 'alphabetic'; g.globalAlpha = leave;
@@ -204,6 +208,9 @@ function words(g, st, text, t, dur) {
   } else if (st.text === 'stack') {
     const sizes = lines.map(l => fit(g, st.font, l, 940, 330)); let y = H - 250 - sizes.reduce((q, z) => q + z * .95, 0);
     shade(g, bg, y - 160); lines.forEach((l, i) => { y += sizes[i] * .95; const e = out((t - i * .12) * 4); g.font = fontAt(st.font, sizes[i]); g.save(); g.globalAlpha = leave * e; g.translate(70, y + (1 - e) * 120); g.fillStyle = i % 2 ? lightOn(st, a) : ink; g.fillText(l, 0, 0); g.restore(); });
+  } else if (st.text === 'fall') { // each word drops in on its own
+    const ws = text.split(/\s+/), z = Math.min(300, ...ws.map(w => fit(g, st.font, w, 940, 300))), top = 1720 - ws.length * z * .92; shade(g, bg, top - 300); g.textAlign = 'center'; g.font = fontAt(st.font, z);
+    ws.forEach((w, i) => { const at = .08 + i * .16; if (t < at) return; const e = out((t - at) * 3.2); g.fillStyle = i === ws.length - 1 ? lightOn(st, a) : ink; g.fillText(w, W / 2, top + (i + 1) * z * .92 - (1 - e) * 150); });
   } else if (st.text === 'line') {
     const ls = lines.join(' ').length > 14 ? lines : [text], sz = Math.min(...ls.map(l => fit(g, st.font, l, 860, 150))); shade(g, bg, 800); g.textAlign = 'center'; g.font = fontAt(st.font, sz);
     ls.forEach((l, i) => { const e = out((t - .1 - i * .18) * 1.8); g.globalAlpha = leave * e; g.fillStyle = ink; g.fillText(l, W / 2, 1480 + i * sz * 1.15 + (1 - e) * 40); }); g.globalAlpha = leave; g.fillStyle = a; const q = 260 * out((t - .2) * 2); g.fillRect(W / 2 - q / 2, 1300, q, 8);
@@ -270,42 +277,6 @@ function texture(g, st, f) {
   g.restore();
 }
 
-/* ---------- music: made in code, so nobody's copyright ---------- */
-async function music(st, tl) {
-  const rate = 48000, ac = new OfflineAudioContext(2, Math.ceil(tl.total * rate), rate), B = tl.beat, r = rng(st.seed ^ 77), beats = Math.round(tl.total / B);
-  const lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.ratio.value = 8; lim.connect(ac.destination);
-  const master = ac.createGain(); master.gain.value = .8; master.connect(lim);
-  const duck = ac.createGain(); duck.connect(master); // pads and bass dip on each kick
-  const echo = ac.createDelay(1), fb = ac.createGain(), wet = ac.createGain(); echo.delayTime.value = B * .75; fb.gain.value = .35; wet.gain.value = .3; echo.connect(fb).connect(echo); echo.connect(wet).connect(duck);
-  const noise = ac.createBuffer(1, rate * 2, rate), nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = r() * 2 - 1;
-  const hz = m => 440 * Math.pow(2, (m - 69) / 12);
-  const env = (t, a, d, v) => { const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); return g; };
-  const tone = (type, m, t, a, d, v, cut, dest = duck, det = 0) => { const o = ac.createOscillator(), g = env(t, a, d, v), f = ac.createBiquadFilter(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; f.type = 'lowpass'; f.frequency.value = cut; o.connect(f).connect(g).connect(dest); o.start(t); o.stop(t + a + d + .05); return g; };
-  const hiss = (t, d, v, type, freq) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = env(t, .002, d, v); s.buffer = noise; f.type = type; f.frequency.value = freq; s.connect(f).connect(g).connect(master); s.start(t, r()); s.stop(t + d + .05); };
-  const kick = t => { const o = ac.createOscillator(), g = env(t, .002, .32, .95); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(44, t + .11); o.connect(g).connect(master); o.start(t); o.stop(t + .4); duck.gain.setValueAtTime(.35, t); duck.gain.linearRampToValueAtTime(1, t + B * .7); };
-  const clap = t => { hiss(t, .16, .5, 'bandpass', 1700); hiss(t + .012, .12, .35, 'bandpass', 2300); };
-  const root = 45 + Math.floor(r() * 6);
-  const prog = [[0, 8, 3, 10], [0, 5, 8, 10], [0, 3, 8, 7], [0, 10, 8, 10]][Math.floor(r() * 4)], minor = { 0: 3, 5: 3, 7: 3 };
-  const kicks = [[0, 1, 2, 3], [0, 1.5, 2.5], [0, 1, 2, 3], [0, .75, 2, 2.75], [0, 2.5], [0, 1, 2, 3]][st.tune], claps = [[1, 3], [2], [1, 3], [1, 3], [1, 3], [1, 3]][st.tune];
-  const arp = [[0, 2, 1, 2, 3, 2, 1, 2], [0, 1, 2, 3, 2, 1, 0, 2], [3, 2, 1, 0, 1, 2, 3, 1], [0, 0, 2, 0, 3, 0, 2, 1], [0, 2, 3, 2, 1, 3, 2, 0], [0, 3, 0, 2, 0, 3, 1, 2]][st.tune];
-  const wave = ['sawtooth', 'square', 'sawtooth', 'triangle', 'sine', 'square'][st.tune], endBeat = Math.round(tl.end / B);
-  for (let bar = 0; bar * 4 < beats; bar++) {
-    const t0 = bar * 4 * B, deg = prog[bar % 4], n = root + (deg > 7 ? deg - 12 : deg), third = minor[deg] ?? 4, ch = [n + 12, n + 12 + third, n + 19, n + 24];
-    const isIntro = bar === 0, isEnd = bar * 4 >= endBeat, isBreak = bar === Math.floor(endBeat / 8);
-    for (const m of ch) for (const d of [-7, 7]) tone('sawtooth', m, t0, .04, B * (isEnd ? 7 : 4), .055, isIntro || isBreak || st.tune === 4 ? 800 : 2100, duck, d);
-    if (isEnd) { if (bar * 4 === endBeat) { kick(t0); hiss(t0, 1.8, .35, 'highpass', 4000); tone('sine', n - 12, t0, .01, 2.6, .6, 300, master); ch.forEach((m, i) => tone(wave, m + 12, t0 + i * B / 4, .005, 1.2, .14, 3500).connect(echo)); } continue; }
-    for (let i = 0; i < 8; i++) { const t = t0 + i * B / 2; tone(wave, ch[arp[i]] + 12, t, .004, .22, isIntro ? .07 : .12, isIntro ? 1400 : 3600).connect(echo); if (!isIntro && !isBreak && !(st.tune === 4 && i % 4)) tone(st.tune === 1 || st.tune === 4 ? 'sine' : 'sawtooth', n - 12, t, .006, B * (st.tune === 4 ? 1.6 : .42), st.tune === 1 || st.tune === 4 ? .5 : .26, st.tune === 5 ? 900 : 420); }
-    if (isIntro || isBreak) { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.frequency.setValueAtTime(400, t0); f.frequency.exponentialRampToValueAtTime(7000, t0 + 4 * B); g.gain.setValueAtTime(.001, t0); g.gain.exponentialRampToValueAtTime(.28, t0 + 3.9 * B); g.gain.setValueAtTime(0, t0 + 4 * B); s.connect(f).connect(g).connect(master); s.start(t0); s.stop(t0 + 4 * B); for (let i = 0; i < 8; i++) hiss(t0 + (2 + i / 4) * B, .06, .08 + i * .04, 'bandpass', 1900); continue; }
-    if (bar === 1) hiss(t0, 1.4, .4, 'highpass', 5000);
-    kicks.forEach(k => kick(t0 + k * B)); claps.forEach(k => clap(t0 + k * B));
-    for (let i = 0; i < (st.tune === 1 ? 16 : 8); i++) { const sub = st.tune === 1 ? 4 : 2; hiss(t0 + i * B / sub, i % 2 ? .07 : .03, i % 2 ? .2 : .1, 'highpass', 8500); }
-  }
-  const mix = await ac.startRendering(), ch = [0, 1].map(i => mix.getChannelData(i)); let peak = .01;
-  for (const d of ch) for (const v of d) if (Math.abs(v) > peak) peak = Math.abs(v);
-  for (const d of ch) for (let i = 0; i < d.length; i++) d[i] *= .85 / peak; // leave headroom so phones do not crackle
-  return mix;
-}
-
 /* ---------- the three commands ---------- */
 const words_ = () => { try { return JSON.parse(readFileSync('words.json', 'utf8').replace(/^\uFEFF/, '')); } catch (e) { return die('words.json is missing or not valid JSON: ' + e.message); } };
 
@@ -318,13 +289,11 @@ async function makeVideo() {
   LOGO = { iio: await loadImage(join(HERE, 'brand/iio.webp')), vimigo: await loadImage(join(HERE, 'brand/vimigo.png')) };
   const seed = Number(process.env.SEED) || randomInt(1, 2 ** 32 - 1), st = makeStyle(seed), { items, bad } = await openAll(files), tl = plan(items, st); st.beat = tl.beat;
   console.log(`look: ${st.look}, ${items.length} files, ${tl.total.toFixed(1)}s`);
-  const wav = join(OUT, 'music.wav'); let silent = false;
-  try { const { OfflineAudioContext } = await import('node-web-audio-api'); globalThis.OfflineAudioContext = OfflineAudioContext; writeWav(wav, await music(st, tl)); } catch (e) { silent = true; console.warn('music failed, the video will be silent: ' + e.message); }
-  const mp4 = join(OUT, 'video.mp4'), enc = spawn(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', '-', ...(silent ? [] : ['-i', wav, '-c:a', 'aac', '-b:a', '192k', '-shortest']),
+  const mp4 = join(OUT, 'video.mp4'), enc = spawn(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', '-', '-i', join(HERE, 'music', st.track + '.m4a'), '-c:a', 'copy', '-shortest',
     '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-maxrate', '6M', '-bufsize', '12M', '-g', '60', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', mp4], { stdio: ['pipe', 'inherit', 'inherit'] });
   const ended = new Promise((ok, no) => { enc.on('error', no); enc.on('close', c => c ? no(new Error('ffmpeg stopped with code ' + c)) : ok()); }); ended.catch(() => {}); enc.stdin.on('error', () => {});
-  const total = Math.round(tl.total * FPS), cv = mk(W, H), g = cv.getContext('2d'), prev = mk(W, H), pg = prev.getContext('2d'), tmp = mk(W, H), pg2 = tmp.getContext('2d'), cutT = .26, first = items[0].still, t0 = Date.now();
-  let cur = -1, src = null, feed = null;
+  const total = Math.round(tl.total * FPS), cv = mk(W, H), g = cv.getContext('2d'), prev = mk(W, H), pg = prev.getContext('2d'), tmp = mk(W, H), pg2 = tmp.getContext('2d'), first = items[0].still, t0 = Date.now();
+  const stills = []; let cur = -1, src = null, feed = null, read = 0;
   for (let f = 0; f < total; f++) {
       const t = f / FPS; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.textAlign = 'left';
       if (t < tl.intro) intro(g, st, first, f ? t : tl.intro * .92, tl.intro); // frame 0 is the finished title, so chat and gallery thumbnails look right
@@ -333,27 +302,39 @@ async function makeVideo() {
         let k = Math.max(cur, 0); while (k < tl.shots.length - 1 && t >= tl.shots[k + 1].start - 1e-6) k++;
         const s = tl.shots[k], lt = t - s.start;
         if (k !== cur) {
-          pg.drawImage(cv, 0, 0); feed?.stop(); cur = k; src = null; feed = null;
-          if (s.item.kind === 'photo') src = s.item.photo;
-          else feed = clipFrames(s.item, s.from, Math.ceil(s.dur * FPS) + 1);
+          if (k === 0) pg.drawImage(cv, 0, 0); // later shots leave a clean last frame behind, see below
+          feed?.stop(); cur = k; src = null; feed = null; read = 0;
+          if (s.item.kind === 'photo') src = s.item.photo; else feed = clipFrames(s.item, s.from, Math.ceil(s.dur * FPS) + 1);
         }
-        if (feed) try { src = (await feed.next()) || src; } catch { feed = null; }
-        const pic = src || first, e = inOut(lt / cutT);
-        if (lt < cutT) {
-          if (s.cut === 'push') { g.drawImage(prev, -s.dir * W * e, 0); g.save(); g.translate(s.dir * W * (1 - e), 0); g.beginPath(); g.rect(0, 0, W, H); g.clip(); drawShot(g, st, s, pic, lt); g.restore(); }
-          else if (s.cut === 'zoom') { drawShot(g, st, s, pic, lt); g.save(); g.globalAlpha = 1 - e; const z = 1 + e * .8; g.drawImage(prev, W / 2 - W * z / 2, H / 2 - H * z / 2, W * z, H * z); g.restore(); }
-          else if (s.cut === 'fade') { drawShot(g, st, s, pic, lt); g.save(); g.globalAlpha = 1 - clamp(lt / cutT); g.drawImage(prev, 0, 0); g.restore(); }
-          else if (s.cut === 'glitch') { const now = lt > cutT * .45; if (now) drawShot(g, st, s, pic, lt); else g.drawImage(prev, 0, 0); pg2.drawImage(cv, 0, 0); for (let i = 0; i < 9; i++) { const y = st.r() * H, h = 40 + st.r() * 170, dx = (st.r() - .5) * 340 * (1 - lt / cutT); g.drawImage(tmp, 0, y, W, h, dx, y, W, h); if (i % 3 === 0) { g.save(); g.globalAlpha = .55; g.fillStyle = st.theme[2 + i / 3 % 3]; g.fillRect(dx > 0 ? 0 : W - 260, y, 260, h * .3); g.restore(); } } }
-          else { g.drawImage(prev, 0, 0); if (s.cut === 'slash') { g.save(); clipCut(g, 'slash', clamp(e + .12), s.dir); g.fillStyle = st.theme[2]; g.fillRect(0, 0, W, H); g.restore(); } g.save(); clipCut(g, s.cut, e, s.dir); drawShot(g, st, s, pic, lt); g.restore(); }
-        } else drawShot(g, st, s, pic, lt);
+        if (feed) try { const want = 1 + Math.floor(s.dur * FPS * ramp(clamp(lt / s.dur))); while (read < want) { const nx = await feed.next(); if (!nx) break; src = nx; read++; } } catch { feed = null; }
+        const pic = src || first, T = Math.min(LONG[s.cut] || .26, s.dur * .7), p = clamp(lt / T), e = inOut(p), next = tl.shots[k + 1], shot = () => drawShot(g, st, s, pic, lt), into = () => { pg2.setTransform(1, 0, 0, 1, 0, 0); drawShot(pg2, st, s, pic, lt); return tmp; };
+        if (p < 1) {
+          if (s.cut === 'push') { g.drawImage(prev, -s.dir * W * e, 0); g.save(); g.translate(s.dir * W * (1 - e), 0); g.beginPath(); g.rect(0, 0, W, H); g.clip(); shot(); g.restore(); }
+          else if (s.cut === 'zoom') { shot(); g.save(); g.globalAlpha = 1 - e; const z = 1 + e * .8; g.drawImage(prev, W / 2 - W * z / 2, H / 2 - H * z / 2, W * z, H * z); g.restore(); }
+          else if (s.cut === 'fade') { shot(); g.save(); g.globalAlpha = 1 - p; g.drawImage(prev, 0, 0); g.restore(); }
+          else if (s.cut === 'whip') whip(g, prev, into(), p, s.dir);
+          else if (s.cut === 'blur') zoomBlur(g, prev, into(), p);
+          else if (s.cut === 'snap') { shot(); snapshot(g, prev, p, s.dir); }
+          else if (s.cut === 'rush') rush(g, 150 * s.dir * Math.pow(1 - p, 4), shot);
+          else if (s.cut === 'glitch') { if (p > .45) shot(); else g.drawImage(prev, 0, 0); pg2.drawImage(cv, 0, 0); for (let i = 0; i < 9; i++) { const y = st.r() * H, h = 40 + st.r() * 170, dx = (st.r() - .5) * 340 * (1 - p); g.drawImage(tmp, 0, y, W, h, dx, y, W, h); if (i % 3 === 0) { g.save(); g.globalAlpha = .55; g.fillStyle = st.theme[2 + i / 3 % 3]; g.fillRect(dx > 0 ? 0 : W - 260, y, 260, h * .3); g.restore(); } } }
+          else { g.drawImage(prev, 0, 0); if (s.cut === 'slash') { g.save(); clipCut(g, 'slash', clamp(e + .12), s.dir); g.fillStyle = st.theme[2]; g.fillRect(0, 0, W, H); g.restore(); } g.save(); clipCut(g, s.cut, e, s.dir); shot(); g.restore(); }
+        } else if (next?.cut === 'rush' && s.dur - lt < .15) rush(g, -130 * next.dir * Math.pow(1 - (s.dur - lt) / .15, 4), shot);
+        else shot();
+        if (t + 1 / FPS >= (next?.start ?? tl.end) - 1e-6) pg.drawImage(cv, 0, 0); // before words and labels, so moves do not drag text along
+        const bar = (t - tl.intro) % (8 * tl.beat);
+        if (st.fx === 'leak' && k % 2 && lt < .7) leak(g, st, lt / .7, s.dir);
+        if (bar < .18 && (st.fx === 'flash' || t - tl.intro < .18)) flash(g, .55 * (1 - bar / .18));
         if (s.word) words(g, st, s.word, lt, s.dur);
         g.save(); g.font = '700 34px Poppins'; g.fillStyle = '#fff'; g.shadowColor = '#0009'; g.shadowBlur = 14; g.fillText('IIO DAY 2027', 60, 120); g.restore();
       }
       if (t < tl.end || st.over !== 'scan') texture(g, st, f);
+    if (process.env.STILLS) { if (f % 4 === 0) { const c = mk(180, 320); c.getContext('2d').drawImage(cv, 0, 0, 180, 320); stills.push(c); } continue; }
     const frame = Buffer.from(cv.data()); if (!enc.stdin.write(frame)) await Promise.race([new Promise(r => enc.stdin.once('drain', r)), ended]);
     if (f % 150 === 0) console.log(`building ${Math.round(100 * f / total)}%`);
   }
-  feed?.stop(); enc.stdin.end(); await ended;
+  feed?.stop(); enc.stdin.end();
+  if (process.env.STILLS) { const n = 24, c = mk(n * 180, Math.ceil(stills.length / n) * 320), q = c.getContext('2d'); stills.forEach((s, i) => q.drawImage(s, i % n * 180, Math.floor(i / n) * 320)); writeFileSync(join(OUT, `stills-${st.look}.jpg`), await c.encode('jpeg', 80)); return; } // for checking a look: every 4th frame in one picture
+  await ended;
   const caption = str(cfg.caption, 'One prompt. My photos. Look what AI made for me at IIO Day 2027 🤯', 400) + '\n\n' + TAGS;
   writeFileSync(join(OUT, 'index.html'), page(st, caption, who));
   console.log(`\nDONE in ${Math.round((Date.now() - t0) / 1000)}s: ${join(OUT, 'index.html')} and ${mp4} (${(statSync(mp4).size / 1e6).toFixed(1)} MB)` + (bad.length ? `\nLeft out, unreadable: ${bad.join(', ')}` : ''));
@@ -368,13 +349,6 @@ async function makeSingle() {
   if (r.status) die('run the video step first.');
   writeFileSync(join(OUT, 'single.html'), readFileSync(join(OUT, 'index.html'), 'utf8').replaceAll('"video.mp4"', '"data:video/mp4;base64,' + readFileSync(small, 'base64') + '"')); console.log('DONE: ' + join(OUT, 'single.html'));
 }
-function writeWav(path, b) {
-  const L = b.getChannelData(0), R = b.getChannelData(1), o = Buffer.alloc(44 + L.length * 4);
-  o.write('RIFF', 0); o.writeUInt32LE(36 + L.length * 4, 4); o.write('WAVEfmt ', 8); o.writeUInt32LE(16, 16); o.writeUInt16LE(1, 20); o.writeUInt16LE(2, 22); o.writeUInt32LE(48000, 24); o.writeUInt32LE(192000, 28); o.writeUInt16LE(4, 32); o.writeUInt16LE(16, 34); o.write('data', 36); o.writeUInt32LE(L.length * 4, 40);
-  for (let i = 0; i < L.length; i++) { o.writeInt16LE(Math.round(clamp(L[i], -1, 1) * 32767), 44 + i * 4); o.writeInt16LE(Math.round(clamp(R[i], -1, 1) * 32767), 46 + i * 4); }
-  writeFileSync(path, o);
-}
-
 if (mode === 'look') {
   const files = listFiles(args); if (!files.length) die('no photos or videos given.');
   const { items } = await openAll(files), cols = Math.min(5, items.length), cw = 300, ch = 330, c = mk(cols * cw, Math.ceil(items.length / cols) * ch), g = c.getContext('2d');

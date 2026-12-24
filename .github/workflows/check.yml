@@ -22,7 +22,7 @@ jobs:
       - run: time node make.mjs look up
       - run: time node make.mjs video up 2>&1 | tee log.txt
       - run: |
-          ! grep -q "music failed" log.txt
+          FF=$(node -p "require('@ffmpeg-installer/ffmpeg').path"); $FF -i out/video.mp4 -af volumedetect -vn -f null - 2>&1 | tee sound.txt; grep -q "max_volume: -[0-9]\." sound.txt
           test $(stat -c %s out/video.mp4) -gt 1000000 && test $(stat -c %s out/video.mp4) -lt 30000000
           node make.mjs single && test $(stat -c %s out/single.html) -lt 16700000
       - uses: actions/upload-artifact@v4

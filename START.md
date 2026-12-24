@@ -55,7 +55,7 @@ Write fresh words, never the samples above, because hundreds of people do this o
 cd ~/iio-video && node make.mjs video "/path/one.jpg" "/path/two.mov"
 ```
 
-Give the same files in the same order as in step 2. It takes 1 to 3 minutes, so allow a 10 minute timeout. The script picks a random look, music and page design, so do not change its code or design anything. If it prints `PROBLEM`, do what it says and run it again. If it says music failed, run `apt-get update && apt-get install -y libasound2t64` and run it again.
+Give the same files in the same order as in step 2. It takes 1 to 3 minutes, so allow a 10 minute timeout. The script picks a random look, music and page design, so do not change its code or design anything. If it prints `PROBLEM`, do what it says and run it again.
 
 ## 5. Publish the artifact
 
