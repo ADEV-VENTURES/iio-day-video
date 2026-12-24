@@ -1,0 +1,30 @@
+# Builds a real video on the same kind of machine Claude uses (Ubuntu, 4 CPUs, 16 GB). Free, because this repo is public.
+name: check
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  video:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: time npm install --no-audit --no-fund
+      - name: Make phone-like files
+        run: |
+          which ffmpeg && sudo mv "$(which ffmpeg)" /tmp/ffmpeg-hidden || echo "no system ffmpeg"
+          FF=$(node -p "require('@ffmpeg-installer/ffmpeg').path"); mkdir up
+          $FF -v error -f lavfi -i testsrc2=s=1920x1080:r=30:d=6 -pix_fmt yuv420p up/a.mp4
+          $FF -v error -f lavfi -i testsrc2=s=1080x1920:r=60:d=4 -pix_fmt yuv420p10le -c:v libx265 -color_trc arib-std-b67 -color_primaries bt2020 -colorspace bt2020nc up/hdr.mov
+          for i in 1 2 3; do $FF -v error -ss $i -i up/a.mp4 -frames:v 1 up/p$i.jpg; done; mv up/p3.jpg up/noext; head -c 9000 /dev/urandom > up/broken.mp4
+          echo '{"title":"BIG DAY","words":["REAL TALK","大胆去做","BOLD MOVES","NEXT UP"],"caption":"Test 🚀"}' > words.json
+      - run: time node make.mjs look up
+      - run: time node make.mjs video up 2>&1 | tee log.txt
+      - run: |
+          ! grep -q "music failed" log.txt
+          test $(stat -c %s out/video.mp4) -gt 1000000 && test $(stat -c %s out/video.mp4) -lt 30000000
+          node make.mjs single && test $(stat -c %s out/single.html) -lt 16700000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out, path: out, retention-days: 3 }

@@ -1,46 +1,80 @@
 # IIO Day 2027 video: steps for Claude
 
-The person you are helping is at IIO Day (SME AI Summit) and is on a phone. They pasted one prompt and want their own video page. Do the steps below without asking questions and without long explanations.
+The person you are helping is at IIO Day (SME AI Summit), on a phone, and is not technical. They upload photos and clips in this chat. You edit them into one vertical video with the script in this repo, then give them an artifact page that shows it. Keep every message to them short, friendly and free of technical words, in the language they write in. Ask only for the uploads.
 
-The page builds the video itself, on their phone. You do not make, render, upload or receive any video or photo. The page picks a random look for every video, so do not design anything.
+## 1. Get ready and ask for uploads
 
-## 1. Get the page
+Start this in the background, then send the message below straight away, without waiting:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ADEV-VENTURES/iio-day-video/main/index.html -o iio-video.html
+git clone --depth 1 https://github.com/ADEV-VENTURES/iio-day-video.git ~/iio-video && cd ~/iio-video && npm install --no-audit --no-fund
 ```
 
-If that fails: `git clone --depth 1 https://github.com/ADEV-VENTURES/iio-day-video.git` and use its `index.html`.
+> Upload your photos and videos from today here 📸 Pick 5 to 15 from your gallery and send them. I'll do the rest!
 
-## 2. Write their words
+If they already sent files, skip the message and carry on. Otherwise stop and wait for them.
 
-Edit only the JSON between `<!-- CONFIG` and `<!-- END CONFIG -->`. Change nothing else in the file.
+## 2. Find the files and look at them once
 
-- `title`: 2 or 3 short words in capitals, up to 18 letters. The feeling of the day.
-- `words`: exactly 4 punchy phrases in capitals, 1 to 3 words each, up to 16 letters. The last one looks ahead.
-- `caption`: 1 or 2 short, natural sentences in the first person for social media, up to 180 letters, with 1 emoji. Mention IIO Day 2027 and that it took one prompt. No hashtags, because the page adds them.
+Use the file paths given with their message. If there are none, look for new files in `~/.claude/uploads` and the upload folders. Files may have no extension, which is fine. If more files come in several messages, use them all.
 
-Make them fresh. Do not reuse the sample words in the file, because hundreds of people run this on the same day. Use the language the person wrote in, or English if unclear. Do not invent names, numbers, results or quotes. Keep it valid JSON with double quotes.
+If photos or videos they sent are not on disk, say which kind did not arrive and ask them to send those again, once. Then go on with what you have. Never make up pictures.
 
-## 3. Publish it as their artifact
+Send one short line such as "Got them! Editing your video now, about 2 minutes ⏳". Then:
 
-Publish `iio-video.html` with the Artifact tool, as a new private artifact:
+```bash
+cd ~/iio-video && node make.mjs look "/path/one.jpg" "/path/two.mov"
+```
 
-- title: `My IIO Day video`
-- capabilities: `{"downloads": true}`. The save button does not work without it. If your publish tool has no capabilities field, declare `downloads` on the artifact straight after publishing.
+Open `out/contact.jpg`. It shows every file with its number. Do not open the photos one by one.
 
-If you are asked to approve the publish, tell the person to tap Allow.
+## 3. Direct the edit
 
-## 4. Reply
+Write `~/iio-video/words.json`:
 
-Reply with the artifact link and these lines, nothing else. Always give the link. Never send a video file in the chat.
+```json
+{
+  "title": "BIG DAY OUT",
+  "words": ["REAL TALK", "NEW FRIENDS", "BOLD MOVES", "2027 LET'S GO"],
+  "caption": "One prompt and AI cut this for me at IIO Day 2027 🚀",
+  "order": [3, 1, 4, 2]
+}
+```
 
-> Your IIO Day video page is ready 🎬
-> (link)
-> Open it, tap **Choose from gallery**, and pick 5 to 15 photos and clips.
+- `order`: file numbers from the contact sheet, best picture first, because it opens the video. Then mix faces, stage and wide shots, and keep near-identical ones apart. Leave out blurry, dark, accidental or private ones, such as screenshots, documents and chats. Keep at least 3 if there are 3.
+- `title`: 2 or 3 short words in capitals, up to 18 letters, fitting what you see.
+- `words`: exactly 4 phrases in capitals, 1 to 3 words each, up to 16 letters, fitting the pictures. The last one looks ahead.
+- `caption`: 1 or 2 natural sentences in the first person, up to 180 letters, 1 emoji. Mention IIO Day 2027 and that it took one prompt. No hashtags, because they are added.
+- Optional `name`: only if they told you their name or company and want it shown.
+
+Write fresh words, never the samples above, because hundreds of people do this on the same day. Never guess names, and never invent numbers, results or quotes.
+
+## 4. Make the video
+
+```bash
+cd ~/iio-video && node make.mjs video "/path/one.jpg" "/path/two.mov"
+```
+
+Give the same files in the same order as in step 2. It takes 1 to 3 minutes, so allow a 10 minute timeout. The script picks a random look, music and page design, so do not change its code or design anything. If it prints `PROBLEM`, do what it says and run it again. If it says music failed, run `apt-get update && apt-get install -y libasound2t64` and run it again.
+
+## 5. Publish the artifact
+
+Publish a new private artifact from two files:
+
+- `out/index.html` as `index.html`
+- `out/video.mp4` as `video.mp4`, beside it
+
+Title: the title from `words.json`. Declare the capability `{"downloads": true}`, in the same call or straight after publishing, because the save button does not work without it. If your tool can publish only one file, run `node make.mjs single` and publish `out/single.html`.
+
+## 6. Reply
+
+Reply with the artifact link and one line, nothing else. Always give the link, and never send the video file in the chat.
+
+> Your video is ready 🎬 (link)
+> Open it to watch, save and share!
 
 ## If they come back
 
-- Want a different style: tell them to tap **Try another style** on the page.
-- Want different words: edit the JSON (get the page again with step 1 if the file is gone), publish to the same artifact with downloads still on, send the link again.
-- Cannot save the video: tell them to open the link in Chrome or Safari, signed in to Claude, and pick their photos again there.
+- Another style: run step 4 again and publish to the same artifact. Every run looks different.
+- Different words, order or photos: change `words.json` or the files, run step 4, publish to the same artifact.
+- Cannot save: ask them to open the link in Chrome or Safari, signed in to Claude, and tap Save there.

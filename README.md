@@ -1,12 +1,11 @@
 # IIO Day 2027 video maker
 
-One prompt in Claude Code gives each participant their own video page. They choose photos and clips from their gallery, and the page builds a 30 second vertical video on their phone, ready to save and share.
+Paste one prompt into Claude Code, upload photos and clips in the chat, and Claude edits them into a 30 second vertical video. The result opens as a page with save and share buttons, designed to match that video.
 
 **To use it:** open the Code tab in the Claude app, start a new session, and paste [PROMPT.txt](PROMPT.txt). It needs a paid Claude plan.
 
 - `START.md`: the steps Claude follows
-- `index.html`: the video page. Open it in a browser to try it without Claude.
+- `make.mjs`: builds the video. 13 looks, picked at random and varied each time.
+- `page.html`: the result page
 
-Photos and clips stay on the phone. The music is generated in code, so there is no licensed audio. Video encoding uses [Mediabunny](https://mediabunny.dev) (MPL-2.0).
-
-vimigo and IIO names and logos belong to vimigo.
+The music is generated in code, so there is no licensed audio. Fonts are from Google Fonts under open licences (SIL OFL). vimigo and IIO names and logos belong to vimigo.

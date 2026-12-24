@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en" data-look="{{LOOK}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<meta name="claude:search" content="A finished vertical video with music. Watch it, save it, copy the ready-made caption and hashtags, and open WhatsApp, Instagram, Facebook, TikTok and other apps to post it.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{FONTURL}}&family=Outfit:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+<style>
+/* colours, font and shapes come from the look of this one video */
+:root{color-scheme:{{SCHEME}};--bg:{{BG}};--ink:{{INK}};--a:{{A}};--b:{{B}};--c:{{C}};--on:{{ONA}};--r:16px;--tilt:0deg;--line:color-mix(in srgb,var(--ink) 22%,transparent)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip}
+.hero{position:relative;padding:32px 20px 36px;overflow:clip}
+.hero::before{content:"";position:absolute;inset:46% 0 0;background:var(--b)}
+.hero>*{position:relative}
+h1{font:{{WEIGHT}} clamp(44px,14vw,92px)/.98 "{{FONT}}",Impact,sans-serif;margin:0 auto 24px;max-width:9em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
+video{display:block;width:min(100%,360px,56vh);aspect-ratio:9/16;margin:auto;background:#000;border-radius:var(--r);rotate:var(--tilt);object-fit:cover}
+main{max-width:520px;margin:auto;padding:28px 20px 56px}
+button,.apps a{font:600 17px/1.2 Outfit,system-ui,sans-serif;color:inherit;border-radius:var(--r);cursor:pointer}
+button{width:100%;min-height:56px;padding:14px 20px;border:2px solid var(--line);background:none}
+#save{background:var(--a);color:var(--on);border-color:var(--a);font-size:20px;min-height:64px}
+#save[disabled]{opacity:.6}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+h2{font:{{WEIGHT}} 30px/1.1 "{{FONT}}",Impact,sans-serif;margin:36px 0 8px}
+p{margin:0 0 16px}
+.apps{list-style:none;margin:0 0 20px;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.apps a{display:grid;justify-items:center;gap:8px;padding:14px 2px;border:2px solid var(--line);text-decoration:none;font-size:13px}
+.apps i{font-size:26px;height:28px;font-style:normal;line-height:28px}
+#cap{white-space:pre-wrap;overflow-wrap:anywhere;padding:18px;margin:0 0 12px;border:2px solid var(--line);border-radius:var(--r);user-select:all}
+#msg{position:fixed;inset:auto 16px 20px;margin:auto;max-width:460px;padding:14px 18px;border-radius:14px;background:var(--ink);color:var(--bg);text-align:center;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+#msg.on{opacity:1}
+/* each look has its own shapes */
+[data-look=comic]{--r:6px;--tilt:-2deg}[data-look=street]{--r:0px}[data-look=mono],[data-look=magazine]{--r:0px}[data-look=candy],[data-look=tropical]{--r:32px;--tilt:2deg}[data-look=film]{--r:2px}[data-look=luxe]{--r:2px}[data-look=blueprint]{--r:4px}[data-look=retro]{--r:26px}
+[data-look=comic] .hero::before,[data-look=street] .hero::before,[data-look=midnight] .hero::before{clip-path:polygon(0 24%,100% 0,100% 100%,0 100%)}
+[data-look=tropical] .hero::before,[data-look=candy] .hero::before,[data-look=retro] .hero::before,[data-look=sunset] .hero::before{inset:auto -30% -40vw;height:auto;aspect-ratio:1.5;border-radius:50%}
+[data-look=luxe] .hero::before,[data-look=film] .hero::before,[data-look=blueprint] .hero::before{inset:14px;background:none;border:2px solid var(--a)}
+[data-look=neon] .hero::before{inset:auto 0 18%;height:34%;background:linear-gradient(var(--a) 33%,var(--b) 33% 66%,var(--c) 66%)}
+[data-look=mono] .hero::before,[data-look=magazine] .hero::before{inset:58% 0 0;background:var(--a)}
+@media(prefers-reduced-motion:reduce){#msg{transition:none}}
+</style>
+</head>
+<body>
+<div class="hero">
+  <h1>{{TITLE}}</h1>
+  <video id="vid" src="video.mp4" controls playsinline loop muted autoplay></video>
+</div>
+<main>
+  <p id="hint" style="text-align:center">Tap the speaker on the video to hear the music.</p>
+  <button id="save">Save or share video</button>
+  <h2>Post it</h2>
+  <p>Save the video first. Each button copies your caption, so just add the video and paste.</p>
+  <ul class="apps" id="apps"></ul>
+  <div id="cap">{{CAPTION}}</div>
+  <button id="copy">Copy caption and hashtags</button>
+</main>
+<div id="msg" role="status"></div>
+<script>
+{
+const $ = id => document.getElementById(id), caption = $('cap').textContent, enc = encodeURIComponent, text = enc(caption);
+let hide; const say = m => { $('msg').textContent = m; $('msg').classList.add('on'); clearTimeout(hide); hide = setTimeout(() => $('msg').classList.remove('on'), 5000); };
+const copy = async () => { try { await navigator.clipboard.writeText(caption); return true; } catch { return false; } };
+
+// fetch the file early, so saving starts the moment they tap
+const src = $('vid').getAttribute('src');
+const load = async () => { if (src.startsWith('data:')) return new Blob([Uint8Array.from(atob(src.split(',')[1]), c => c.charCodeAt(0))], { type: 'video/mp4' }); const r = await fetch(src); if (!r.ok) throw new Error(r.status); return new Blob([await r.arrayBuffer()], { type: 'video/mp4' }); };
+let file = load(); file.catch(() => {});
+let downloads = null, settled = !window.claude?.use;
+const ready = window.claude?.use ? claude.use('downloads').then(d => { downloads = d; }, () => {}).finally(() => { settled = true; }) : Promise.resolve();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+$('save').onclick = async () => {
+  const copied = copy(), name = 'my-video.mp4'; $('save').disabled = true;
+  try {
+    let data; try { data = await file; } catch { file = load(); data = await file; }
+    if (!settled) await Promise.race([ready, wait(4000)]);
+    if (downloads) { await downloads.save({ filename: name, data }); say(await copied ? 'Video ready to share. Your caption is copied too.' : 'Video ready to share.'); }
+    else if (!window.claude?.use) { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    else say(settled ? 'Only the owner can save here. Open this page signed in to your own Claude account.' : 'Still connecting to Claude. Tap Save again in a moment.');
+  } catch (e) {
+    say({ declined: 'Not saved. Tap again when you are ready.', rate_limited: 'Please wait a moment, then tap again.', host_unavailable: 'This app cannot save files. Open this page in Chrome, signed in to Claude, and tap Save there.', too_large: 'Too big for this app. Open this page in Chrome, signed in to Claude, and tap Save there.' }[e?.code] || 'Could not save. Check your connection and tap again.');
+  } finally { $('save').disabled = false; }
+};
+$('copy').onclick = async () => say(await copy() ? 'Caption copied.' : 'Press and hold the caption to copy it.');
+$('apps').innerHTML = [
+  ['WhatsApp', 'whatsapp', 'https://wa.me/?text=' + text], ['Instagram', 'instagram', 'https://www.instagram.com/'], ['Facebook', 'facebook', 'https://www.facebook.com/'], ['TikTok', 'tiktok', 'https://www.tiktok.com/upload'],
+  ['小红书', '', 'https://www.xiaohongshu.com/'], ['LinkedIn', 'linkedin', 'https://www.linkedin.com/feed/?shareActive=true&text=' + text], ['Telegram', 'telegram', 'https://t.me/share/url?url=' + enc('https://iioday.vimigo.io/') + '&text=' + text], ['X', 'x-twitter', 'https://x.com/intent/post?text=' + text],
+].map(([n, i, u]) => `<li><a href="${u}" target="_blank" rel="noopener">${i ? `<i class="fa-brands fa-${i}" aria-hidden="true"></i>` : '<i aria-hidden="true">红</i>'}${n}</a></li>`).join('');
+$('apps').onclick = e => { if (e.target.closest('a')) copy().then(ok => ok && say('Caption copied. Add your saved video, then paste.')); };
+}
+</script>
+</body>
+</html>
