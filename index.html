@@ -370,7 +370,10 @@ async function music(st, tl) {
     kicks.forEach(k => kick(t0 + k * B)); claps.forEach(k => clap(t0 + k * B));
     for (let i = 0; i < (st.tune === 1 ? 16 : 8); i++) { const sub = st.tune === 1 ? 4 : 2; hiss(t0 + i * B / sub, i % 2 ? .07 : .03, i % 2 ? .2 : .1, 'highpass', 8500); }
   }
-  return ac.startRendering();
+  const mix = await ac.startRendering(), ch = [0, 1].map(i => mix.getChannelData(i)); let peak = .01;
+  for (const d of ch) for (const v of d) if (Math.abs(v) > peak) peak = Math.abs(v);
+  for (const d of ch) for (let i = 0; i < d.length; i++) d[i] *= .85 / peak; // leave headroom so phones do not crackle
+  return mix;
 }
 
 /* ---------- render ---------- */
