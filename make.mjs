@@ -242,7 +242,7 @@ function intro(g, st, src, t, dur) {
     const e = inOut(t / dur * 1.15); g.save(); const w = 620 + (W - 620) * e, h = 860 + (H - 860) * e, y = 210 * (1 - e); g.beginPath(); g.roundRect((W - w) / 2, y, w, h, 40 * (1 - e)); g.clip(); cover(g, src, 0, 0, W, H, 1.2 - .15 * e); g.restore();
     shade(g, bg, 380); title(1620, 'center', ink, lightOn(st, a)); dateLine(1740, ink, 'center');
   } else if (st.intro === 'type') { // big colour field, then the picture slides up under it
-    const e = inOut((t - .9) * 1.6); g.save(); g.beginPath(); g.rect(0, H - 900 * e, W, 900); g.clip(); cover(g, src, 0, H - 900 * e, W, 900, 1.15 - .08 * p); g.restore(); g.fillStyle = a; g.fillRect(0, H - 900 * e - 18, W * e, 18);
+    const e = inOut((t - .15) * 1.7); g.save(); g.beginPath(); g.rect(0, H - 900 * e, W, 900); g.clip(); cover(g, src, 0, H - 900 * e, W, 900, 1.15 - .08 * p); g.restore(); g.fillStyle = a; g.fillRect(0, H - 900 * e - 18, W * e, 18);
     title(890, 'left', ink, lightOn(st, a)); dateLine(975, ink, 'left');
   } else { // rows: the title repeats and runs sideways behind the picture
     const l = TITLE + '   ', sz = 210; g.font = fontAt(st.font, sz); const w = Math.max(200, g.measureText(l).width);
