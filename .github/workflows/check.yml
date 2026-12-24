@@ -1,6 +1,6 @@
 # Builds a real video on the same kind of machine Claude uses (Ubuntu, 4 CPUs, 16 GB). Free, because this repo is public.
 name: check
-on: { push: { branches: [main, looks] }, workflow_dispatch: {} }
+on: { push: { branches: [main] }, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   video:
