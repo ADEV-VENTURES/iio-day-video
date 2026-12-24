@@ -324,16 +324,16 @@ async function makeVideo() {
         const bar = (t - tl.intro) % (8 * tl.beat);
         if (st.fx === 'leak' && k % 2 && lt < .7) leak(g, st, lt / .7, s.dir);
         if (bar < .18 && (st.fx === 'flash' || t - tl.intro < .18)) flash(g, .55 * (1 - bar / .18));
-        if (s.word) words(g, st, s.word, lt, s.dur);
+        if (s.word && lt > T * .7) words(g, st, s.word, lt - T * .7, s.dur - T * .7); // once the move has landed
         g.save(); g.font = '700 34px Poppins'; g.fillStyle = '#fff'; g.shadowColor = '#0009'; g.shadowBlur = 14; g.fillText('IIO DAY 2027', 60, 120); g.restore();
       }
       if (t < tl.end || st.over !== 'scan') texture(g, st, f);
-    if (process.env.STILLS) { if (f % 4 === 0) { const c = mk(180, 320); c.getContext('2d').drawImage(cv, 0, 0, 180, 320); stills.push(c); } continue; }
+    if (process.env.STILLS) { if (f % 5 === 0) { const c = mk(120, 213); c.getContext('2d').drawImage(cv, 0, 0, 120, 213); stills.push(c); } continue; }
     const frame = Buffer.from(cv.data()); if (!enc.stdin.write(frame)) await Promise.race([new Promise(r => enc.stdin.once('drain', r)), ended]);
     if (f % 150 === 0) console.log(`building ${Math.round(100 * f / total)}%`);
   }
   feed?.stop(); enc.stdin.end();
-  if (process.env.STILLS) { const n = 24, c = mk(n * 180, Math.ceil(stills.length / n) * 320), q = c.getContext('2d'); stills.forEach((s, i) => q.drawImage(s, i % n * 180, Math.floor(i / n) * 320)); writeFileSync(join(OUT, `stills-${st.look}.jpg`), await c.encode('jpeg', 80)); return; } // for checking a look: every 4th frame in one picture
+  if (process.env.STILLS) { const n = 20, c = mk(n * 120, Math.ceil(stills.length / n) * 213), q = c.getContext('2d'); stills.forEach((s, i) => q.drawImage(s, i % n * 120, Math.floor(i / n) * 213)); writeFileSync(join(OUT, `stills-${st.look}.jpg`), await c.encode('jpeg', 70)); return; } // for checking a look: every 5th frame in one picture
   await ended;
   const caption = str(cfg.caption, 'One prompt. My photos. Look what AI made for me at IIO Day 2027 🤯', 400) + '\n\n' + TAGS;
   writeFileSync(join(OUT, 'index.html'), page(st, caption, who));

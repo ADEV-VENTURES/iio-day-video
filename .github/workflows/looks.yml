@@ -13,7 +13,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: |
           FF=$(node -p "require('@ffmpeg-installer/ffmpeg').path"); mkdir up; cd up; B=https://iioday.vimigo.io/assets
-          curl -sfo 1.jpg $B/img-light/hero-real.jpg; curl -sfo 2.webp $B/img-v3/q-team.webp; curl -sfo 3.jpg $B/img-light/expo.jpg; curl -sfo 5.jpg $B/img-light/ind-fnb.jpg
+          curl -sf --retry 4 -o 1.jpg $B/img-light/hero-real.jpg; curl -sf --retry 4 -o 2.webp $B/img-v3/q-team.webp; curl -sf --retry 4 -o 3.jpg $B/img-light/expo.jpg; curl -sf --retry 4 -o 5.jpg $B/img-light/ind-fnb.jpg
           $FF -v error -i 3.jpg -vf "scale=-2:1920,crop=1080:1920" 4.jpg; $FF -v error -i 5.jpg -vf "scale=-2:1920,crop=1080:1920" 7.jpg
           $FF -v error -loop 1 -i 1.jpg -vf "scale=2400:-2,zoompan=z='1+on/300':d=1:s=1920x1080:fps=30,format=yuv420p" -t 6 -preset ultrafast 6.mp4
           $FF -v error -loop 1 -i 3.jpg -vf "scale=-2:2400,zoompan=z='1.2+on/300':d=1:x='on*2':s=1080x1920:fps=30,format=yuv420p" -t 6 -preset ultrafast 8.mp4
